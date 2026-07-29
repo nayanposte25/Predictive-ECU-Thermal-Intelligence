@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Predictive ECU Thermal Intelligence</title>
+    <!-- Chart.js -->
+    <script src="chart.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #121417;
+            --panel-bg: #1c2024;
+            --border-color: #2e353b;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            
+            /* Semantic Colors */
+            --color-low: #10b981; /* Green */
+            --color-medium: #f59e0b; /* Yellow/Amber */
+            --color-high: #f97316; /* Orange */
+            --color-critical: #ef4444; /* Red */
+            --color-accent: #3b82f6; /* Blue for neutral graph elements */
+            
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --font-mono: 'JetBrains Mono', 'Fira Code', 'Courier New', Courier, monospace;
+        }
+
+        body {
+            margin: 0;
+            padding: 24px;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            box-sizing: border-box;
+            min-height: 100vh;
+        }
+
+        * {
+            box-sizing: inherit;
+        }
+
+        /* Typography */
+        h1, h2, h3, p { margin: 0; }
+        
+        .header {
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 16px;
+        }
+
+        .title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: var(--text-main);
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            max-width: 800px;
+        }
+
+        /* Layout */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 3fr;
+            gap: 24px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 1024px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .panel-title {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+        }
+
+        /* Metrics */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+        }
+
+        .metric {
+            display: flex;
+            flex-direction: column;
+            padding: 12px;
+            background-color: rgba(255,255,255,0.02);
+            border-radius: 4px;
+            border-left: 3px solid var(--border-color);
+        }
+
+        .metric-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 4px;
+        }
+
+        .metric-value {
+            font-family: var(--font-mono);
+            font-size: 2rem;
+            font-weight: 600;
+            transition: color 0.3s ease;
+        }
+
+        .metric-unit {
+            font-size: 1rem;
+            color: var(--text-muted);
+            font-weight: normal;
+        }
+
+        /* Risk Badge */
+        .risk-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 24px;
+            padding: 16px;
+            border-radius: 4px;
+            background-color: rgba(0,0,0,0.2);
+            border: 1px solid var(--border-color);
+        }
+
+        .risk-label {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .risk-badge {
+            font-family: var(--font-mono);
+            font-size: 1.25rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            padding: 6px 16px;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5) inset;
+        }
+
+        /* Chart */
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+            margin-top: 16px;
+        }
+
+        /* Recommendation Banner */
+        .recommendation-banner {
+            display: none; /* Hidden by default */
+            margin-bottom: 24px;
+            padding: 16px 20px;
+            border-radius: 4px;
+            font-weight: 600;
+            font-size: 1rem;
+            align-items: center;
+            gap: 12px;
+            animation: slideIn 0.3s ease-out;
+            border-left: 4px solid transparent;
+        }
+        
+        .recommendation-banner.active {
+            display: flex;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .icon-warning {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+        }
+
+        /* Controls */
+        .controls {
+            margin-top: auto;
+            padding-top: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn {
+            background-color: transparent;
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            padding: 8px 16px;
+            border-radius: 4px;
+            font-family: var(--font-sans);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background-color: rgba(255,255,255,0.05);
+            border-color: var(--text-muted);
+        }
+
+        .btn:active {
+            background-color: rgba(255,255,255,0.1);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--color-low);
+            box-shadow: 0 0 8px var(--color-low);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.4; }
+            100% { opacity: 1; }
+        }
+
+        /* Semantic colors applied via JS */
+        .color-low { color: var(--color-low); border-color: var(--color-low) !important; }
+        .color-medium { color: var(--color-medium); border-color: var(--color-medium) !important; }
+        .color-high { color: var(--color-high); border-color: var(--color-high) !important; }
+        .color-critical { color: var(--color-critical); border-color: var(--color-critical) !important; }
+
+        .bg-low { background-color: rgba(16, 185, 129, 0.15); color: var(--color-low); border-color: var(--color-low); }
+        .bg-medium { background-color: rgba(245, 158, 11, 0.15); color: var(--color-medium); border-color: var(--color-medium); }
+        .bg-high { background-color: rgba(249, 115, 22, 0.15); color: var(--color-high); border-color: var(--color-high); }
+        .bg-critical { background-color: rgba(239, 68, 68, 0.15); color: var(--color-critical); border-color: var(--color-critical); }
+        
+        .banner-high {
+            background-color: rgba(249, 115, 22, 0.15);
+            color: var(--color-high);
+            border-left-color: var(--color-high);
+        }
+        
+        .banner-critical {
+            background-color: rgba(239, 68, 68, 0.15);
+            color: var(--color-critical);
+            border-left-color: var(--color-critical);
+        }
+
+        /* Timeline */
+        .timeline-container {
+            max-width: 1400px;
+            margin: 24px auto 0;
+        }
+
+        .timeline-log {
+            height: 350px;
+            overflow-y: auto;
+            background-color: transparent;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .timeline-entry {
+            display: flex;
+            flex-direction: column;
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            padding-bottom: 16px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            animation: fadeIn 0.4s ease-out;
+            line-height: 1.5;
+        }
+
+        .timeline-entry:last-child {
+            border-bottom: none;
+        }
+
+        .timeline-header {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .timeline-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+
+        .timeline-category {
+            font-weight: 600;
+        }
+
+        .timeline-time {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+        }
+
+        .timeline-msg {
+            color: var(--text-main);
+            white-space: pre-line;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateX(-10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        /* New UI Additions */
+        .driver-container {
+            margin-bottom: 24px;
+            padding: 12px 16px;
+            background-color: rgba(255,255,255,0.02);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            border-left: 3px solid var(--border-color);
+        }
+
+        .driver-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 4px;
+        }
+
+        .driver-value {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: var(--text-main);
+            font-family: var(--font-sans);
+        }
+
+        .confidence-container {
+            margin-top: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .confidence-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+            min-width: 100px;
+        }
+
+        .bar-bg {
+            flex-grow: 1;
+            height: 4px;
+            background-color: rgba(255,255,255,0.1);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-top: 4px;
+        }
+        
+        .confidence-container .bar-bg {
+            margin-top: 0;
+            max-width: 80px;
+        }
+
+        .bar-fill {
+            height: 100%;
+            width: 0%;
+            transition: all 0.3s ease;
+        }
+
+        /* Graceful Degradation */
+        .degradation-container {
+            max-width: 1400px;
+            margin: 24px auto 0;
+        }
+
+        .deg-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 24px;
+        }
+        
+        @media (max-width: 1024px) {
+            .deg-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .deg-tier-title {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            font-family: var(--font-mono);
+            letter-spacing: 0.05em;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .deg-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .deg-list li {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .deg-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            transition: all 0.3s ease;
+            flex-shrink: 0;
+        }
+
+        .deg-text {
+            font-size: 0.85rem;
+            color: var(--text-main);
+            transition: all 0.3s ease;
+        }
+
+        /* Tier 1 */
+        .tier-1 .deg-dot { background-color: var(--color-low); box-shadow: 0 0 6px var(--color-low); }
+        
+        /* Tier 2 */
+        .tier-2 .deg-dot { background-color: var(--color-low); box-shadow: 0 0 6px var(--color-low); }
+        .state-high .tier-2 .deg-dot, .state-critical .tier-2 .deg-dot {
+            background-color: var(--color-medium); box-shadow: 0 0 6px var(--color-medium);
+        }
+        .state-high .tier-2 .deg-text, .state-critical .tier-2 .deg-text { color: var(--text-muted); }
+
+        /* Tier 3 */
+        .tier-3 .deg-dot { background-color: var(--color-low); box-shadow: 0 0 6px var(--color-low); }
+        .state-medium .tier-3 .deg-dot { background-color: var(--color-medium); box-shadow: 0 0 6px var(--color-medium); }
+        .state-medium .tier-3 .deg-text { color: var(--text-muted); }
+        .state-high .tier-3 .deg-dot, .state-critical .tier-3 .deg-dot { 
+            background-color: var(--color-critical); box-shadow: none; opacity: 0.4; 
+        }
+        .state-high .tier-3 .deg-text, .state-critical .tier-3 .deg-text { color: var(--text-muted); opacity: 0.4; }
+
+        .limp-mode-banner {
+            display: none;
+            margin-top: 24px;
+            padding: 12px;
+            background-color: rgba(239, 68, 68, 0.1);
+            border: 1px solid var(--color-critical);
+            color: var(--color-critical);
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            text-align: center;
+            border-radius: 4px;
+            animation: fadeIn 0.3s;
+            text-transform: uppercase;
+        }
+        
+        .state-critical .limp-mode-banner {
+            display: block;
+        }
+
+        /* Driver Notification Banner */
+        .driver-notification {
+            max-width: 1400px;
+            margin: 0 auto 24px auto;
+            padding: 16px 24px;
+            border-radius: 8px;
+            display: none;
+            align-items: center;
+            gap: 16px;
+            font-size: 1.1rem;
+            font-weight: 500;
+            line-height: 1.4;
+            animation: fadeIn 0.3s ease-out;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .driver-notification.active {
+            display: flex;
+        }
+
+        .driver-notification-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-weight: bold;
+            font-size: 1.2rem;
+            font-family: var(--font-sans);
+        }
+
+        .driver-notification-icon::after {
+            content: '!';
+        }
+
+        /* Medium Risk (Amber) */
+        .driver-notification.state-medium {
+            background-color: rgba(245, 158, 11, 0.1);
+            border: 1px solid var(--color-medium);
+            color: var(--text-main);
+        }
+        .driver-notification.state-medium .driver-notification-icon {
+            background-color: var(--color-medium);
+            box-shadow: 0 0 10px var(--color-medium);
+        }
+
+        /* High Risk (Orange) */
+        .driver-notification.state-high {
+            background-color: rgba(249, 115, 22, 0.1);
+            border: 1px solid var(--color-high);
+            color: var(--text-main);
+        }
+        .driver-notification.state-high .driver-notification-icon {
+            background-color: var(--color-high);
+            box-shadow: 0 0 12px var(--color-high);
+        }
+
+        /* Critical Risk (Red) */
+        .driver-notification.state-critical {
+            color: #fff;
+            font-weight: 600;
+        }
+        .driver-notification .state-critical .driver-notification-icon {
+            background-color: var(--color-critical);
+            box-shadow: 0 0 15px var(--color-critical);
+            animation: pulse 1s infinite;
+        }
+
+        /* Mode Toggle */
+        .mode-toggle {
+            display: flex;
+            background-color: rgba(0,0,0,0.4);
+            border-radius: 20px;
+            padding: 4px;
+            width: fit-content;
+            margin-top: 16px;
+            border: 1px solid var(--border-color);
+        }
+
+        .mode-btn {
+            padding: 6px 16px;
+            border-radius: 16px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .mode-btn.active {
+            background-color: var(--panel-bg);
+            color: var(--text-main);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        }
+
+        /* Sliders */
+        .slider-container {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 16px;
+            padding: 12px;
+            background-color: rgba(255,255,255,0.02);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+        }
+
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .slider-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .slider-val {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: var(--text-main);
+            font-weight: 600;
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+
+        input[type=range]:focus {
+            outline: none;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: rgba(255,255,255,0.1);
+            border-radius: 2px;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: var(--text-main);
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -6px;
+            box-shadow: 0 0 8px rgba(0,0,0,0.5);
+            border: 2px solid var(--panel-bg);
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1 class="title">Predictive ECU Thermal Intelligence</h1>
+        <p class="subtitle">Predicts ECU thermal hotspots before they happen and recommends proactive cooling — preventing failures instead of reacting to them.</p>
+        
+        <div class="mode-toggle">
+            <div class="mode-btn active" id="btn-live">● Live Simulation</div>
+            <div class="mode-btn" id="btn-manual">○ Manual Control</div>
+        </div>
+    </div>
+
+    <!-- Driver Notification -->
+    <div class="driver-notification" id="driver-notification">
+        <div class="driver-notification-icon"></div>
+        <div class="driver-notification-text" id="driver-notification-text"></div>
+    </div>
+
+    <div class="dashboard">
+        <!-- Left Panel: Metrics -->
+        <div class="left-column" style="display: flex; flex-direction: column; gap: 24px;">
+            <div class="panel hidden" id="manual-panel">
+                <h2 class="panel-title">Manual Control</h2>
+                
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span class="slider-label">ECU Temperature</span>
+                        <span class="slider-val" id="val-slider-current">50°C</span>
+                    </div>
+                    <input type="range" id="slider-current" min="30" max="120" value="50" step="1">
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span class="slider-label">CPU Load</span>
+                        <span class="slider-val" id="val-slider-load">20%</span>
+                    </div>
+                    <input type="range" id="slider-load" min="0" max="100" value="20" step="1">
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span class="slider-label">Ambient Temperature</span>
+                        <span class="slider-val" id="val-slider-ambient">30°C</span>
+                    </div>
+                    <input type="range" id="slider-ambient" min="15" max="50" value="30" step="1">
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span class="slider-label">Coolant Flow</span>
+                        <span class="slider-val" id="val-slider-coolant">0.2</span>
+                    </div>
+                    <input type="range" id="slider-coolant" min="0" max="1" value="0.2" step="0.05">
+                </div>
+                
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span class="slider-label">Cooling Fan Speed</span>
+                        <span class="slider-val" id="val-slider-fan">20%</span>
+                    </div>
+                    <input type="range" id="slider-fan" min="0" max="100" value="20" step="1">
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2 class="panel-title">System Status</h2>
+            
+            <div class="risk-container">
+                <span class="risk-label">THERMAL RISK</span>
+                <span class="risk-badge bg-low" id="risk-badge">LOW</span>
+            </div>
+
+            <!-- Root Cause Analysis -->
+            <div class="driver-container">
+                <div class="driver-label">PRIMARY RISK DRIVER</div>
+                <div class="driver-value" id="val-driver">--</div>
+            </div>
+
+            <div class="metrics-grid">
+                <div class="metric">
+                    <span class="metric-label">Predicted Temp (t+90s)</span>
+                    <span class="metric-value color-low" id="val-predicted">--<span class="metric-unit">°C</span></span>
+                    <div class="confidence-container">
+                        <span class="confidence-label">Confidence: <span id="val-confidence">--</span>%</span>
+                        <div class="bar-bg"><div class="bar-fill bg-low" id="bar-confidence"></div></div>
+                    </div>
+                </div>
+                
+                <div class="metric">
+                    <span class="metric-label">Current ECU Temp</span>
+                    <span class="metric-value" id="val-current">--<span class="metric-unit">°C</span></span>
+                </div>
+
+                <div class="metric">
+                    <span class="metric-label">Thermal Margin to Critical</span>
+                    <span class="metric-value color-low" id="val-margin">--<span class="metric-unit">°C</span></span>
+                    <div class="bar-bg"><div class="bar-fill bg-low" id="bar-margin"></div></div>
+                </div>
+
+                <div class="metric">
+                    <span class="metric-label">CPU Load</span>
+                    <span class="metric-value" id="val-load">--<span class="metric-unit">%</span></span>
+                </div>
+
+                <div class="metric">
+                    <span class="metric-label">Coolant Flow Rate</span>
+                    <span class="metric-value" id="val-coolant">--<span class="metric-unit"></span></span>
+                </div>
+                
+                <div class="metric">
+                    <span class="metric-label">Ambient Temp</span>
+                    <span class="metric-value" id="val-ambient">--<span class="metric-unit">°C</span></span>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button class="btn" id="btn-restart">Restart Simulation</button>
+                <div class="status-indicator">
+                    <div class="status-dot"></div>
+                    LIVE FEED
+                </div>
+            </div>
+        </div> <!-- End panel -->
+        </div> <!-- End left-column -->
+
+        <!-- Right Panel: Graph & Recommendations -->
+        <div class="panel">
+            <h2 class="panel-title">Telemetry & Forecast</h2>
+            
+            <div class="recommendation-banner" id="rec-banner">
+                <svg class="icon-warning" viewBox="0 0 24 24">
+                    <path d="M12 2L1 21h22M12 6l7.5 13h-15M11 10h2v5h-2m0 2h2v2h-2"/>
+                </svg>
+                <span id="rec-text">Recommendation text goes here.</span>
+            </div>
+
+            <div class="chart-container">
+                <canvas id="thermalChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="timeline-container">
+        <div class="panel">
+            <h2 class="panel-title">THERMAL EVENT TIMELINE</h2>
+            <div class="timeline-log" id="timeline-log"></div>
+        </div>
+    </div>
+
+    <div class="degradation-container state-low" id="deg-panel">
+        <div class="panel">
+            <h2 class="panel-title">GRACEFUL DEGRADATION</h2>
+            <div class="deg-grid">
+                <!-- Tier 1 -->
+                <div class="deg-tier tier-1">
+                    <div class="deg-tier-title">TIER 1 — ALWAYS ON</div>
+                    <ul class="deg-list">
+                        <li><span class="deg-dot"></span><span class="deg-text">Engine control</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Braking (ABS/EBD)</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Electronic stability control</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Electric power steering</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Airbag controller</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Engine cooling fan/pump</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Critical sensors</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">CAN/Ethernet bus</span></li>
+                    </ul>
+                </div>
+                <!-- Tier 2 -->
+                <div class="deg-tier tier-2">
+                    <div class="deg-tier-title">TIER 2 — REDUCED IF NEEDED</div>
+                    <ul class="deg-list">
+                        <li><span class="deg-dot"></span><span class="deg-text">Engine diagnostics</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">High-rate sensor logging</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Fuel economy optimization</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Cruise control</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Auto start-stop</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Tire pressure update rate</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Predictive maintenance analytics</span></li>
+                    </ul>
+                </div>
+                <!-- Tier 3 -->
+                <div class="deg-tier tier-3">
+                    <div class="deg-tier-title">TIER 3 — PAUSED FIRST</div>
+                    <ul class="deg-list">
+                        <li><span class="deg-dot"></span><span class="deg-text">Infotainment animations</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Voice assistant</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Navigation background updates</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">OTA downloads</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Bluetooth media indexing</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Ambient lighting</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Driver profile sync</span></li>
+                        <li><span class="deg-dot"></span><span class="deg-text">Background data uploads</span></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="limp-mode-banner">LIMP MODE AVAILABLE — reduced power mode to reach safe stop if temperature continues rising</div>
+        </div>
+    </div>
+
+    <script>
+        // Data Scenario: ECU idle -> load ramps up -> temp climbs -> risk -> cooling -> stabilizes
+        const scenario = [
+            { t: 0, ambient: 30, current: 50, load: 20, coolant: 0.2 },
+            { t: 1, ambient: 30, current: 51, load: 22, coolant: 0.2 },
+            { t: 2, ambient: 30, current: 51, load: 25, coolant: 0.2 },
+            { t: 3, ambient: 30, current: 52, load: 30, coolant: 0.2 },
+            { t: 4, ambient: 30, current: 53, load: 45, coolant: 0.2 }, // Load increasing
+            { t: 5, ambient: 30, current: 55, load: 60, coolant: 0.2 },
+            { t: 6, ambient: 31, current: 58, load: 75, coolant: 0.2 },
+            { t: 7, ambient: 31, current: 62, load: 85, coolant: 0.2 },
+            { t: 8, ambient: 32, current: 67, load: 90, coolant: 0.2 },
+            { t: 9, ambient: 32, current: 71, load: 92, coolant: 0.2 },
+            { t: 10, ambient: 33, current: 76, load: 95, coolant: 0.2 }, // Risk increasing
+            { t: 11, ambient: 33, current: 80, load: 95, coolant: 0.2 },
+            { t: 12, ambient: 34, current: 83, load: 95, coolant: 0.2 },
+            { t: 13, ambient: 34, current: 85, load: 95, coolant: 0.2 }, // High risk threshold
+            { t: 14, ambient: 34, current: 87, load: 96, coolant: 0.2 },
+            { t: 15, ambient: 35, current: 89, load: 96, coolant: 0.2 },
+            { t: 16, ambient: 35, current: 91, load: 96, coolant: 0.2 }, // Critical risk threshold approaching
+            { t: 17, ambient: 35, current: 92, load: 96, coolant: 0.8 }, // Cooling activated (coolant jumps)
+            { t: 18, ambient: 35, current: 91, load: 85, coolant: 0.9 }, // Load reduced, coolant high
+            { t: 19, ambient: 35, current: 88, load: 70, coolant: 0.9 },
+            { t: 20, ambient: 35, current: 84, load: 60, coolant: 0.9 },
+            { t: 21, ambient: 34, current: 79, load: 50, coolant: 0.9 },
+            { t: 22, ambient: 34, current: 75, load: 40, coolant: 0.7 },
+            { t: 23, ambient: 33, current: 71, load: 35, coolant: 0.5 },
+            { t: 24, ambient: 33, current: 68, load: 30, coolant: 0.4 },
+            { t: 25, ambient: 32, current: 66, load: 25, coolant: 0.3 },
+            { t: 26, ambient: 32, current: 64, load: 25, coolant: 0.3 },
+            { t: 27, ambient: 31, current: 63, load: 25, coolant: 0.3 },
+            { t: 28, ambient: 31, current: 62, load: 25, coolant: 0.3 },
+            { t: 29, ambient: 30, current: 62, load: 25, coolant: 0.3 }
+        ];
+
+        // Formula: predicted_temp = current_temp + (cpu_load/100 * 4) + (ambient_temp/40 * 2) - (coolant_flow * 3) - (fan/100 * 3)
+        function calculatePredictedTemp(data) {
+            const fanEffect = (data.fan !== undefined) ? (data.fan / 100 * 3) : 0;
+            return data.current + (data.load / 100 * 4) + (data.ambient / 40 * 2) - (data.coolant * 3) - fanEffect;
+        }
+
+        function getRiskLevel(temp) {
+            if (temp < 70) return { level: 'LOW', class: 'low' };
+            if (temp < 85) return { level: 'MEDIUM', class: 'medium' };
+            if (temp < 95) return { level: 'HIGH', class: 'high' };
+            return { level: 'CRITICAL', class: 'critical' };
+        }
+
+        function generateRecommendation(data, predictedTemp, riskClass) {
+            if (riskClass === 'low' || riskClass === 'medium') return null;
+            
+            // Logic for recommendation based on inputs driving the risk
+            if (data.load > 85 && data.coolant < 0.5) {
+                return "Reduce load 15% and increase coolant flow — predicted hotspot in 90s.";
+            } else if (data.load > 90) {
+                return "CPU load critical. Throttling required — predicted hotspot in 90s.";
+            } else if (data.coolant < 0.4) {
+                return "Coolant flow low. Activate auxiliary pump — predicted hotspot in 90s.";
+            } else if (data.ambient > 35) {
+                return "High ambient temperature detected. Maximize active cooling immediately.";
+            }
+            
+            return "Thermal limits approached. Immediate cooling required.";
+        }
+
+        // Global State
+        let currentIndex = 0;
+        let simulationInterval;
+        let chartInstance;
+        
+        // Chart Data History
+        const timeHistory = [];
+        const currentTempHistory = [];
+        const predictedTempHistory = [];
+
+        // DOM Elements
+        const elCurrent = document.getElementById('val-current');
+        const elPredicted = document.getElementById('val-predicted');
+        const elLoad = document.getElementById('val-load');
+        const elCoolant = document.getElementById('val-coolant');
+        const elAmbient = document.getElementById('val-ambient');
+        const elRiskBadge = document.getElementById('risk-badge');
+        const elBanner = document.getElementById('rec-banner');
+        const elBannerText = document.getElementById('rec-text');
+        const btnRestart = document.getElementById('btn-restart');
+
+        const elDriver = document.getElementById('val-driver');
+        const elConfidence = document.getElementById('val-confidence');
+        const elBarConfidence = document.getElementById('bar-confidence');
+        const elMargin = document.getElementById('val-margin');
+        const elBarMargin = document.getElementById('bar-margin');
+        const elDegPanel = document.getElementById('deg-panel');
+        const elDriverNotification = document.getElementById('driver-notification');
+        const elDriverNotificationText = document.getElementById('driver-notification-text');
+
+        // Mode Toggles & Sliders
+        const btnLive = document.getElementById('btn-live');
+        const btnManual = document.getElementById('btn-manual');
+        const manualPanel = document.getElementById('manual-panel');
+        
+        const sliderCurrent = document.getElementById('slider-current');
+        const sliderLoad = document.getElementById('slider-load');
+        const sliderAmbient = document.getElementById('slider-ambient');
+        const sliderCoolant = document.getElementById('slider-coolant');
+        const sliderFan = document.getElementById('slider-fan');
+        
+        const valSliderCurrent = document.getElementById('val-slider-current');
+        const valSliderLoad = document.getElementById('val-slider-load');
+        const valSliderAmbient = document.getElementById('val-slider-ambient');
+        const valSliderCoolant = document.getElementById('val-slider-coolant');
+        const valSliderFan = document.getElementById('val-slider-fan');
+        
+        let isManualMode = false;
+        let manualTimeCounter = 0;
+
+        // Timeline State
+        let simulationStartTime = 0;
+        let eventState = {};
+        const elTimelineLog = document.getElementById('timeline-log');
+
+        function formatTime(date) {
+            const h = String(date.getHours()).padStart(2, '0');
+            const m = String(date.getMinutes()).padStart(2, '0');
+            const s = String(date.getSeconds()).padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        function logEvent(category, msg, riskClass) {
+            const now = new Date(simulationStartTime + (currentIndex * 1000)); 
+            const timeStr = formatTime(now);
+            
+            const entry = document.createElement('div');
+            entry.className = 'timeline-entry';
+            
+            const colorClass = `color-${riskClass}`;
+            
+            let emoji = '🟢';
+            if (riskClass === 'medium') emoji = '🟡';
+            if (riskClass === 'high') emoji = '🟠';
+            if (riskClass === 'critical') emoji = '🔴';
+            
+            entry.innerHTML = `
+                <div class="timeline-header">
+                    <span class="${colorClass}">${emoji} ${category}</span>
+                </div>
+                <div class="timeline-time">${timeStr}</div>
+                <div class="timeline-msg">${msg}</div>
+            `;
+            
+            if (elTimelineLog) {
+                elTimelineLog.appendChild(entry);
+                elTimelineLog.scrollTop = elTimelineLog.scrollHeight;
+            }
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('thermalChart').getContext('2d');
+            
+            Chart.defaults.color = '#94a3b8';
+            Chart.defaults.font.family = "'Inter', sans-serif";
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timeHistory,
+                    datasets: [
+                        {
+                            label: 'Predicted Temp (°C)',
+                            data: predictedTempHistory,
+                            borderColor: '#10b981', // Starts green, dynamically updated if possible
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            borderWidth: 2,
+                            borderDash: [5, 5],
+                            tension: 0.4,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Current Temp (°C)',
+                            data: currentTempHistory,
+                            borderColor: '#e2e8f0',
+                            backgroundColor: 'rgba(226, 232, 240, 0.05)',
+                            borderWidth: 2,
+                            tension: 0.4,
+                            fill: true,
+                            pointRadius: 2,
+                            pointBackgroundColor: '#e2e8f0'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 300,
+                        easing: 'linear'
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            align: 'end',
+                            labels: {
+                                usePointStyle: true,
+                                boxWidth: 8
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(28, 32, 36, 0.9)',
+                            titleColor: '#e2e8f0',
+                            bodyColor: '#94a3b8',
+                            borderColor: '#2e353b',
+                            borderWidth: 1,
+                            titleFont: { family: "'JetBrains Mono', monospace" }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.05)',
+                                drawBorder: false
+                            },
+                            title: {
+                                display: true,
+                                text: 'TIME (s)',
+                                font: { size: 10, weight: '600' }
+                            }
+                        },
+                        y: {
+                            min: 40,
+                            max: 110,
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.05)',
+                                drawBorder: false
+                            },
+                            title: {
+                                display: true,
+                                text: 'TEMPERATURE (°C)',
+                                font: { size: 10, weight: '600' }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateUI(data) {
+            const predictedTemp = calculatePredictedTemp(data);
+            const risk = getRiskLevel(predictedTemp);
+            
+            // Format numbers
+            elCurrent.innerHTML = `${data.current.toFixed(1)}<span class="metric-unit">°C</span>`;
+            elPredicted.innerHTML = `${predictedTemp.toFixed(1)}<span class="metric-unit">°C</span>`;
+            elLoad.innerHTML = `${data.load.toFixed(0)}<span class="metric-unit">%</span>`;
+            elCoolant.innerHTML = `${data.coolant.toFixed(2)}<span class="metric-unit"></span>`;
+            elAmbient.innerHTML = `${data.ambient.toFixed(1)}<span class="metric-unit">°C</span>`;
+
+            // 1. Root Cause Analysis
+            const loadContrib = (data.load / 100) * 4;
+            const ambientContrib = (data.ambient / 40) * 2;
+            const coolantRisk = 1.0 - data.coolant; // Low coolant = high risk driver
+            const coolantContrib = coolantRisk * 3;
+            
+            const totalRisk = loadContrib + ambientContrib + coolantContrib;
+            
+            let primaryDriver = '';
+            let maxContrib = 0;
+            
+            if (loadContrib > maxContrib) { maxContrib = loadContrib; primaryDriver = 'CPU Load'; }
+            if (ambientContrib > maxContrib) { maxContrib = ambientContrib; primaryDriver = 'Ambient Temp'; }
+            if (coolantContrib > maxContrib) { maxContrib = coolantContrib; primaryDriver = 'Coolant Flow'; }
+            
+            const pct = Math.round((maxContrib / totalRisk) * 100);
+            elDriver.textContent = `${primaryDriver} (${pct}% of risk)`;
+
+            // 2. Prediction Confidence
+            let confidence = 95;
+            if (currentTempHistory.length >= 2) {
+                const prev = currentTempHistory[currentTempHistory.length - 1];
+                const prev2 = currentTempHistory.length >= 3 ? currentTempHistory[currentTempHistory.length - 2] : prev;
+                const change1 = Math.abs(data.current - prev);
+                const change2 = Math.abs(prev - prev2);
+                const volatility = (change1 + change2) / 2;
+                
+                confidence = Math.max(40, Math.min(99, 100 - (volatility * 15)));
+            }
+            confidence = Math.round(confidence);
+            elConfidence.textContent = confidence;
+            elBarConfidence.style.width = `${confidence}%`;
+            elBarConfidence.className = `bar-fill ${confidence > 80 ? 'bg-low' : (confidence > 60 ? 'bg-medium' : 'bg-high')}`;
+
+            // 3. Thermal Margin
+            const margin = 95 - predictedTemp;
+            elMargin.innerHTML = `${margin > 0 ? margin.toFixed(1) : '0.0'}<span class="metric-unit">°C</span>`;
+            
+            let marginRiskClass = 'low';
+            if (margin < 5) marginRiskClass = 'critical';
+            else if (margin < 10) marginRiskClass = 'high';
+            else if (margin < 20) marginRiskClass = 'medium';
+            
+            elMargin.className = `metric-value color-${marginRiskClass}`;
+            
+            const marginPct = Math.max(0, Math.min(100, (margin / 30) * 100));
+            elBarMargin.style.width = `${marginPct}%`;
+            elBarMargin.className = `bar-fill bg-${marginRiskClass}`;
+
+            // Update Risk Badge
+            elRiskBadge.textContent = risk.level;
+            elRiskBadge.className = `risk-badge bg-${risk.class}`;
+            
+            // Update Degradation Panel
+            if (elDegPanel) {
+                elDegPanel.className = `degradation-container state-${risk.class}`;
+            }
+
+            // Update Driver Notification Banner
+            if (elDriverNotification && elDriverNotificationText) {
+                if (risk.class === 'low') {
+                    elDriverNotification.className = 'driver-notification';
+                } else {
+                    elDriverNotification.className = `driver-notification state-${risk.class} active`;
+                    if (risk.class === 'medium') {
+                        elDriverNotificationText.textContent = "Engine temperature rising. Some convenience features may pause to protect your vehicle. All safety systems are fully operational and your car is safe to drive.";
+                    } else if (risk.class === 'high') {
+                        elDriverNotificationText.textContent = "Engine running hot. Non-essential features (infotainment, navigation updates) are being paused to manage temperature. Your car remains safe to drive.";
+                    } else if (risk.class === 'critical') {
+                        elDriverNotificationText.textContent = "Engine temperature critical. Reduced power mode may activate to protect your engine. Please find a safe place to stop.";
+                    }
+                }
+            }
+            
+            // Update Predicted Value Color
+            elPredicted.className = `metric-value color-${risk.class}`;
+
+            // Handle Recommendation Banner
+            const recommendation = generateRecommendation(data, predictedTemp, risk.class);
+            if (recommendation) {
+                elBannerText.textContent = recommendation;
+                elBanner.className = `recommendation-banner banner-${risk.class} active`;
+            } else {
+                elBanner.className = 'recommendation-banner';
+            }
+
+            // Timeline Events Logic - Live State Tracking
+            
+            // 1. Initial State (Normal)
+            if (!eventState.started) {
+                eventState.started = true;
+                logEvent('Monitoring', `ECU operating normally (${data.current.toFixed(0)}°C)`, 'low');
+            }
+
+            // 2. Prediction Risk
+            if (risk.class === 'medium' && eventState.lastRisk !== 'medium') {
+                logEvent('Prediction', `Thermal risk detected.\nForecast: ${predictedTemp.toFixed(0)}°C in 60 seconds.`, 'medium');
+            } else if (risk.class === 'high' && eventState.lastRisk !== 'high') {
+                logEvent('Protection', `Thermal Protection Mode activated.\n• Infotainment → Low Power\n• OTA → Paused\n• GPU → Throttled\n• Cooling Fan → Maximum`, 'high');
+            } else if (risk.class === 'critical' && eventState.lastRisk !== 'critical') {
+                 logEvent('Critical', `Critical threshold breached.\nLimp mode available.`, 'critical');
+            }
+
+            if (!eventState.lastRisk) {
+                eventState.lastRisk = risk.level; // Initialize silently
+            } else {
+                eventState.lastRisk = risk.level;
+            }
+
+            // 3. Recovery and Restored
+            if (data.current > 70) {
+                eventState.wasHot = true;
+            }
+            
+            if (eventState.wasHot) {
+                if (data.current <= 80 && data.current > 60 && !eventState.recovering && eventState.lastRisk !== 'high') {
+                     eventState.recovering = true;
+                     logEvent('Recovery', `Temperature falling.\nRecovery in progress.`, 'medium');
+                }
+                
+                if (data.current <= 60 && !eventState.stabilized) {
+                    eventState.stabilized = true;
+                    logEvent('Restored', `Normal temperature restored.\nServices resumed.`, 'low');
+                }
+            }
+
+            // Update Chart
+            timeHistory.push(data.t);
+            currentTempHistory.push(data.current);
+            predictedTempHistory.push(predictedTemp);
+
+            // Keep only last 30 data points
+            if (timeHistory.length > 30) {
+                timeHistory.shift();
+                currentTempHistory.shift();
+                predictedTempHistory.shift();
+            }
+            
+            // Update predicted line color dynamically based on current risk
+            const colorMap = {
+                'low': '#10b981',
+                'medium': '#f59e0b',
+                'high': '#f97316',
+                'critical': '#ef4444'
+            };
+            chartInstance.data.datasets[0].borderColor = colorMap[risk.class];
+
+            chartInstance.update();
+        }
+
+        function stepSimulation() {
+            if (currentIndex >= scenario.length) {
+                currentIndex = 0; // Loop simulation
+            }
+            
+            updateUI(scenario[currentIndex]);
+            currentIndex++;
+        }
+
+        function startSimulation() {
+            // Reset Data
+            currentIndex = 0;
+            timeHistory.length = 0;
+            currentTempHistory.length = 0;
+            predictedTempHistory.length = 0;
+            
+            // Reset Timeline
+            simulationStartTime = Date.now();
+            eventState = {};
+            if (elTimelineLog) elTimelineLog.innerHTML = '';
+            
+            if (chartInstance) {
+                chartInstance.update();
+            }
+            
+            if (simulationInterval) clearInterval(simulationInterval);
+            
+            // Prime with first value immediately
+            stepSimulation();
+            
+            simulationInterval = setInterval(stepSimulation, 900); // ~900ms interval
+        }
+
+        btnRestart.addEventListener('click', startSimulation);
+
+        // Mode Switching
+        btnLive.addEventListener('click', () => {
+            if (!isManualMode) return;
+            isManualMode = false;
+            btnLive.classList.add('active');
+            btnManual.classList.remove('active');
+            manualPanel.classList.add('hidden');
+            
+            // Resume live
+            startSimulation();
+        });
+
+        btnManual.addEventListener('click', () => {
+            if (isManualMode) return;
+            isManualMode = true;
+            btnManual.classList.add('active');
+            btnLive.classList.remove('active');
+            manualPanel.classList.remove('hidden');
+            
+            // Stop live
+            if (simulationInterval) clearInterval(simulationInterval);
+            
+            // Reset timeline for clean manual slate
+            eventState = {};
+            if (elTimelineLog) elTimelineLog.innerHTML = '';
+            
+            // Trigger first manual update
+            updateManualMode();
+        });
+
+        // Sliders Logic
+        function updateManualMode() {
+            if (!isManualMode) return;
+            
+            valSliderCurrent.textContent = `${sliderCurrent.value}°C`;
+            valSliderLoad.textContent = `${sliderLoad.value}%`;
+            valSliderAmbient.textContent = `${sliderAmbient.value}°C`;
+            valSliderCoolant.textContent = sliderCoolant.value;
+            valSliderFan.textContent = `${sliderFan.value}%`;
+
+            const manualData = {
+                t: manualTimeCounter++,
+                current: parseFloat(sliderCurrent.value),
+                load: parseFloat(sliderLoad.value),
+                ambient: parseFloat(sliderAmbient.value),
+                coolant: parseFloat(sliderCoolant.value),
+                fan: parseFloat(sliderFan.value)
+            };
+            
+            updateUI(manualData);
+        }
+
+        [sliderCurrent, sliderLoad, sliderAmbient, sliderCoolant, sliderFan].forEach(slider => {
+            slider.addEventListener('input', updateManualMode);
+        });
+
+        // Initialize
+        initChart();
+        startSimulation();
+    </script>
+</body>
+</html>
